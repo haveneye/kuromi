@@ -491,11 +491,8 @@
         ];
 
         const SIWON_DEFAULT_TASKS = [
-            { title: '수학 10문제', points: 10 },
-            { title: '수학 10문제', points: 10 },
-            { title: '수학 10문제', points: 10 },
-            { title: '수학 10문제', points: 10 },
-            { title: '수학 10문제', points: 10 },
+            { title: '플라토 2장', points: 10 },
+            { title: '기본응용수학', points: 15 },
             { title: '기탄수학풀기', points: 10 },
             { title: '수학완료', points: 10 },
             { title: '영어리뷰', points: 30 },
@@ -868,9 +865,6 @@
             const profileTaskResetKey = name === '마리'
                 ? 'mariDefaultTasksUpdatedV3'
                 : (isSiwonProfile(name) ? 'siwonDefaultTasksUpdatedV1' : null);
-            if (isSiwonProfile(name)) {
-                window.state.siwonMathTasksUpdatedV1 = profileData?.siwonMathTasksUpdatedV1 === true;
-            }
             if (profileTaskResetKey) {
                 window.state[profileTaskResetKey] = profileData?.[profileTaskResetKey] === true;
             }
@@ -929,24 +923,46 @@
                 };
                 profileTaskResetNeeded = true;
             }
-            let siwonMathTasksMigrationNeeded = false;
-            if (isSiwonProfile(name) && !window.state.siwonMathTasksUpdatedV1) {
+            let siwonMathTaskReplacementNeeded = false;
+            if (isSiwonProfile(name) && profileData?.siwonMathTaskReplacementDateV1 !== todayKey) {
                 const currentDay = window.state.history[todayKey];
-                const keptTasks = currentDay.tasks.filter(task => !String(task.title || '').includes('수학'));
-                const mathTasks = SIWON_DEFAULT_TASKS
-                    .filter(item => item.title.includes('수학'))
-                    .map((item, idx) => ({
-                        id: 'task_' + Date.now() + '_siwon_math_' + idx,
-                        title: item.title,
-                        points: item.points,
-                        completed: false
-                    }));
+                const replacementTasks = [
+                    { title: '플라토 2장', points: 10 },
+                    { title: '기본응용수학', points: 15 }
+                ];
+                const replacementTitles = new Set(replacementTasks.map(task => task.title));
+                const legacyIndex = currentDay.tasks.findIndex(task => task.title === '수학 10문제');
+                const gitanIndex = currentDay.tasks.findIndex(task => task.title === '기탄수학풀기');
+                const savedReplacementTasks = new Map();
+                currentDay.tasks.forEach(task => {
+                    if (replacementTitles.has(task.title) && !savedReplacementTasks.has(task.title)) {
+                        savedReplacementTasks.set(task.title, task);
+                    }
+                });
+                const keptTasks = currentDay.tasks.filter(task =>
+                    task.title !== '수학 10문제' && !replacementTitles.has(task.title)
+                );
+                const insertionIndex = currentDay.tasks
+                    .slice(0, legacyIndex >= 0 ? legacyIndex : (gitanIndex >= 0 ? gitanIndex + 1 : 0))
+                    .filter(task => task.title !== '수학 10문제' && !replacementTitles.has(task.title)).length;
+                const newTasks = replacementTasks.map((replacement, idx) => {
+                    const existingTask = savedReplacementTasks.get(replacement.title);
+                    return existingTask
+                        ? { ...existingTask, points: replacement.points }
+                        : {
+                            id: 'task_' + Date.now() + '_siwon_math_replacement_' + idx,
+                            title: replacement.title,
+                            points: replacement.points,
+                            completed: false
+                        };
+                });
+                keptTasks.splice(insertionIndex, 0, ...newTasks);
                 window.state.history[todayKey] = {
                     ...currentDay,
-                    tasks: [...mathTasks, ...keptTasks]
+                    tasks: keptTasks
                 };
-                window.state.siwonMathTasksUpdatedV1 = true;
-                siwonMathTasksMigrationNeeded = true;
+                window.state.siwonMathTaskReplacementDateV1 = todayKey;
+                siwonMathTaskReplacementNeeded = true;
             }
             let siwonGitanMathTaskMigrationNeeded = false;
             if (isSiwonProfile(name) && !window.state.siwonGitanMathTaskUpdatedV1) {
@@ -989,7 +1005,7 @@
                 console.warn('이 기기에 프로필을 저장하지 못했습니다.', error);
             }
 
-            if (cloudReadSucceeded && (!cloudData || seededDefaultTasks || characterUnlockMigrationNeeded || characterAvailabilityMigrationNeeded || mariTasksAndChatResetNeeded || profileTaskResetNeeded || siwonMathTasksMigrationNeeded || siwonGitanMathTaskMigrationNeeded || penaltyTaskMigrationNeeded) && requestId === window.profileLoadRequestId) {
+            if (cloudReadSucceeded && (!cloudData || seededDefaultTasks || characterUnlockMigrationNeeded || characterAvailabilityMigrationNeeded || mariTasksAndChatResetNeeded || profileTaskResetNeeded || siwonMathTaskReplacementNeeded || siwonGitanMathTaskMigrationNeeded || penaltyTaskMigrationNeeded) && requestId === window.profileLoadRequestId) {
                 try {
                     await setDoc(profileRef, {
                         ...window.state,
